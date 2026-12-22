@@ -22,5 +22,12 @@ def test_input_shorter_than_window_yields_nothing(data, chk_step):
 
 @pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int16])
 def test_small_integers_do_not_overflow(dtype):
-    data = np.array([120, 100, 120, 100], dtype=dtype)
-    assert list(running_mean_gen(data, 2)) == [110.0, 110.0, 110.0]
+    top = np.iinfo(dtype).max
+    data = np.array([top] * 4, dtype=dtype)
+    assert list(running_mean_gen(data, 2)) == [top] * 3
+
+
+def test_pandas_objects_keep_working_with_a_step():
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({0: [1, 2, 3, 4]})
+    assert list(running_mean_gen(frame, 2, chk_step=2)) == [1.5, 3.5]
