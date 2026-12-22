@@ -425,7 +425,7 @@ def running_mean_gen(
     if chk_step > 1:
         # TODO: perhaps there's a more efficient way. A way that would sum the values
         #  of every step and add them in bulk
-        yield from islice(running_mean(it, chk_size), None, None, chk_step)
+        yield from running_mean(it, chk_size)[::chk_step].tolist()
     else:
         it = iter(it)
         if chk_size > 1:

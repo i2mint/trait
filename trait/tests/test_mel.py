@@ -152,3 +152,26 @@ def test_nan_is_not_hidden_by_the_floor():
     frames[0, 3] = np.nan
     out = log_mel(frames, SR, N_MELS)
     assert np.isnan(out[0]).all() and np.isfinite(out[1]).all()
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: mel_filterbank(16000, 512, 40, fmin=1000, fmax=1100),
+        lambda: log_mel(np.zeros((1, 512)), 16000, 40, fmin=1000, fmax=1100),
+    ],
+    ids=["mel_filterbank", "log_mel"],
+)
+def test_empty_filter_warning_names_the_band_and_the_caller(call):
+    with pytest.warns(UserWarning, match="1000-1100 Hz") as caught:
+        call()
+    assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize(
+    "sr, error",
+    [("16000", TypeError), (float("inf"), ValueError), (0, ValueError)],
+)
+def test_a_bad_sample_rate_is_named(sr, error):
+    with pytest.raises(error, match="sr must be"):
+        mel_filterbank(sr, 512, 40)

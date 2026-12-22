@@ -94,12 +94,23 @@ def mel_filterbank(
     >>> filters.shape
     (40, 257)
     """
+    return _filterbank(
+        sr, n_fft, n_mels, fmin=fmin, fmax=fmax, mel_scale=mel_scale, norm=norm
+    )
+
+
+def _filterbank(sr, n_fft, n_mels, *, fmin, fmax, mel_scale, norm):
+    """:func:`mel_filterbank`, for public functions to call: it warns at their caller."""
     if mel_scale not in _MEL_SCALES:
         raise ValueError(f"mel_scale must be one of {list(_MEL_SCALES)}: {mel_scale!r}")
     if norm not in _NORMS:
         raise ValueError(f"norm must be one of {list(_NORMS)}: {norm!r}")
     # Plain Python numbers: they are the cache key, and set the precision
+    if isinstance(sr, (str, bytes)):
+        raise TypeError(f"sr must be a number: {sr!r}")
     sr, fmin = float(sr), float(fmin)
+    if not 0 < sr < float("inf"):
+        raise ValueError(f"sr must be positive and finite: {sr=}")
     n_fft, n_mels = operator.index(n_fft), operator.index(n_mels)
     if n_fft < 1 or n_mels < 1:
         raise ValueError(f"n_fft and n_mels must be positive: {n_fft=}, {n_mels=}")
@@ -109,8 +120,9 @@ def mel_filterbank(
     filters = _cached_filterbank(sr, n_fft, n_mels, fmin, fmax, mel_scale, norm)
     if not filters.any(axis=1).all():
         warnings.warn(
-            f"Some mel filters are empty: {n_mels=} is high for {n_fft=}",
-            stacklevel=2,
+            f"Some mel filters are empty: {n_mels=} is too many for {n_fft=} "
+            f"over {fmin:g}-{fmax:g} Hz",
+            stacklevel=3,  # the caller of mel_filterbank or of log_mel
         )
     return filters
 
@@ -167,7 +179,7 @@ def log_mel(
     n_fft = frame_length if n_fft is None else n_fft
     if n_fft < frame_length:
         raise ValueError(f"n_fft ({n_fft}) is less than {frame_length=}")
-    filters = mel_filterbank(
+    filters = _filterbank(
         sr, n_fft, n_mels, fmin=fmin, fmax=fmax, mel_scale=mel_scale, norm=norm
     )
     if window is not None:
