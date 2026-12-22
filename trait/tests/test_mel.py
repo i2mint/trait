@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from trait import log_mel, mel_filterbank
+from trait.mel import _cached_filterbank
 
 SR, N, N_MELS = 8000, 128, 6
 
@@ -101,3 +102,53 @@ def test_needs_numpy_alone():
         "assert not heavy, heavy"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_odd_n_fft_with_frequency_limits():
+    saw = _frames()[1:, : N - 1]
+    out = log_mel(saw, SR, 4, fmin=300, fmax=3000)
+    reference = [[-14.5790587, -15.7642254, -17.49844802, -11.67348719]]
+    np.testing.assert_allclose(out, reference, rtol=0, atol=1e-5)
+
+
+def test_numpy_scalars_do_not_lower_the_precision_of_cached_filters():
+    sr = 8001  # not cached by another test
+    first = mel_filterbank(np.float32(sr), np.int16(N), np.int8(N_MELS))
+    assert first is mel_filterbank(sr, N, N_MELS)
+    assert first.dtype == np.float64
+    np.testing.assert_allclose(
+        first, mel_filterbank(sr, N, N_MELS, fmax=np.array(sr / 2)), rtol=0
+    )
+    edge_exact = _cached_filterbank.__wrapped__(
+        float(sr), N, N_MELS, 0.0, sr / 2, "slaney", "slaney"
+    )
+    np.testing.assert_array_equal(first, edge_exact)
+
+
+@pytest.mark.parametrize("kwargs", [{"n_mels": 6.0}, {"n_fft": 128.0}])
+def test_float_sizes_are_refused(kwargs):
+    with pytest.raises(TypeError):
+        log_mel(_frames(), SR, **kwargs)
+
+
+def test_empty_filters_are_warned_about():
+    with pytest.warns(UserWarning, match="empty"):
+        mel_filterbank(16000, 512, 128, mel_scale="htk")
+
+
+def test_custom_window_function_or_array():
+    half = np.full(N, 0.5)
+    halved = log_mel(_frames() / 2, SR, N_MELS, window=None)
+    for window in (half, lambda length: np.full(length, 0.5)):
+        np.testing.assert_allclose(
+            log_mel(_frames(), SR, N_MELS, window=window), halved
+        )
+    with pytest.raises(ValueError, match="window"):
+        log_mel(_frames(), SR, N_MELS, window=half[:-1])
+
+
+def test_nan_is_not_hidden_by_the_floor():
+    frames = _frames()
+    frames[0, 3] = np.nan
+    out = log_mel(frames, SR, N_MELS)
+    assert np.isnan(out[0]).all() and np.isfinite(out[1]).all()

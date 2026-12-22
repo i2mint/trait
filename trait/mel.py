@@ -11,6 +11,8 @@ mel filterbank, then decibels (``10 * log10``) with a floor.
 (3, 40)
 """
 
+import operator
+import warnings
 from functools import lru_cache
 
 import numpy as np
@@ -78,6 +80,8 @@ def mel_filterbank(
 ):
     """Triangular mel filters, as a read-only ``(n_mels, n_fft // 2 + 1)`` array.
 
+    The construction follows that of ``librosa.filters.mel`` (ISC licence).
+
     :param sr: Sample rate, in Hz
     :param n_fft: FFT length the filters apply to
     :param n_mels: Number of filters
@@ -94,12 +98,21 @@ def mel_filterbank(
         raise ValueError(f"mel_scale must be one of {list(_MEL_SCALES)}: {mel_scale!r}")
     if norm not in _NORMS:
         raise ValueError(f"norm must be one of {list(_NORMS)}: {norm!r}")
+    # Plain Python numbers: they are the cache key, and set the precision
+    sr, fmin = float(sr), float(fmin)
+    n_fft, n_mels = operator.index(n_fft), operator.index(n_mels)
     if n_fft < 1 or n_mels < 1:
         raise ValueError(f"n_fft and n_mels must be positive: {n_fft=}, {n_mels=}")
-    fmax = sr / 2 if fmax is None else fmax
+    fmax = sr / 2 if fmax is None else float(fmax)
     if not 0 <= fmin < fmax <= sr / 2:
         raise ValueError(f"Need 0 <= fmin < fmax <= sr / 2: {fmin=}, {fmax=}, {sr=}")
-    return _cached_filterbank(sr, n_fft, n_mels, fmin, fmax, mel_scale, norm)
+    filters = _cached_filterbank(sr, n_fft, n_mels, fmin, fmax, mel_scale, norm)
+    if not filters.any(axis=1).all():
+        warnings.warn(
+            f"Some mel filters are empty: {n_mels=} is high for {n_fft=}",
+            stacklevel=2,
+        )
+    return filters
 
 
 def _periodic_hann(length):
@@ -129,7 +142,8 @@ def log_mel(
     :param sr: Sample rate, in Hz
     :param n_mels: Number of mel bands
     :param n_fft: FFT length, at least ``frame_length`` (the default)
-    :param window: Function ``length -> window array``, or None for no window
+    :param window: Function ``length -> window array``, an array of length
+        ``frame_length``, or None for no window
     :param floor_db: Lower bound of the output, in dB
     :return: Array of shape ``(n_frames, n_mels)``
 
@@ -157,7 +171,12 @@ def log_mel(
         sr, n_fft, n_mels, fmin=fmin, fmax=fmax, mel_scale=mel_scale, norm=norm
     )
     if window is not None:
-        frames = frames * window(frame_length)
+        weights = np.asarray(window(frame_length) if callable(window) else window)
+        if weights.shape != (frame_length,):
+            raise ValueError(
+                f"window must have shape ({frame_length},): got {weights.shape}"
+            )
+        frames = frames * weights
     power = np.abs(np.fft.rfft(frames, n=n_fft, axis=1)) ** 2
     mel_power = power @ filters.T
     floor_power = 10.0 ** (floor_db / 10.0)
