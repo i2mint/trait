@@ -419,15 +419,29 @@ def running_mean_gen(
     [0.0, 0.0, 0.0]
     >>> list(running_mean_gen([-1, -2, -3, -4], 3))
     [-2.0, -3.0]
+
+    Any finite iterable will do (``chk_step > 1`` reads it whole), and one shorter than
+    the window has no mean:
+
+    >>> list(running_mean_gen(iter([1, 3, 5, 7, 9]), 2, chk_step=2))
+    [2.0, 6.0]
+    >>> list(running_mean_gen([1], 2))
+    []
     """
     if chk_step is None:
         chk_step = chk_size
     if chk_step > 1:
         # TODO: perhaps there's a more efficient way. A way that would sum the values
         #  of every step and add them in bulk
+        if not hasattr(it, "__array__"):  # numpy and pandas objects go in as they are
+            it = list(it)
         yield from running_mean(it, chk_size)[::chk_step].tolist()
     else:
-        it = iter(it)
+        # numpy's small integers would overflow in the running sum
+        it = (
+            x.item() if isinstance(x, np.generic) and x.dtype.kind in "iub" else x
+            for x in it
+        )
         if chk_size > 1:
 
             c = 0
@@ -437,6 +451,8 @@ def running_mean_gen(
                 c += x
                 if i >= chk_size:
                     break
+            else:  # the input ended before the first window was full
+                return
 
             yield c / chk_size
 
